@@ -1,0 +1,123 @@
+#include <CheapStepper.h>
+#include <Servo.h>
+Servo servo1;
+#define ir 5
+#define proxi 6
+#define buzzer 12
+// Note: In the wiring diagram, the IR sensor was on D4 and Proximity on D2.
+// Your code uses D5 for IR and D6 for Proxi. I will keep your code's definitions.
+
+int potPin = A0; // input pin for Rain/Soil Sensor
+int soil=0;
+int fsoil;
+int servoAng=0;
+
+CheapStepper stepper (11,10,9,8);
+
+void setup()
+{
+  Serial.begin(9600);
+  
+  // Set up Digital Inputs (Input for proximity sensor with internal pull-up resistor)
+  pinMode(proxi, INPUT_PULLUP); // D6
+  pinMode(ir, INPUT); // D5 (Obstacle Avoidance / IR Sensor)
+  pinMode(2, INPUT); // Digital Input for Inductive Proximity Sensor (per wiring diagram)
+  pinMode(4, INPUT); // Digital Input for IR Sensor (per wiring diagram)
+
+  // Set up Digital Outputs (Stepper Motor Pins are handled by CheapStepper library)
+  pinMode(buzzer, OUTPUT); // <-- ***THIS IS THE CRITICAL CORRECTION*** (D12)
+
+  // Set up Analog Input
+  pinMode(potPin, INPUT); // A0 (Rain/Soil Sensor)
+  
+  // Attach Servo (Signal on D7)
+  servo1.attach(7);
+  
+  // Initialize Stepper Motor
+  stepper.setRpm(17); 
+  
+  // Initial Servo Movements
+  servo1.write(110);
+  delay(2000);
+  servo1.write(servoAng);
+  delay(1000);
+}
+
+void loop() 
+{
+  fsoil=0;
+  int L = digitalRead(proxi);
+  Serial.print("Proxi: ");
+  Serial.print(L);
+  Serial.print(" | ");
+  
+  // 1. Proximity Sensor Trigger (L==0 means object is close)
+  if(L == 0)
+  {
+    Serial.println("Proximity Alert!");
+    tone(buzzer, 1000, 1000); // Buzz for 1 second
+    
+    stepper.moveDegreesCCW (240); // Move Counter-Clockwise
+    delay(1000); 
+    
+    servo1.write(180); // Move Servo
+    delay(2000);
+    servo1.write(servoAng); // Reset Servo
+    delay(1000);
+    
+    stepper.moveDegreesCW (240); // Move Clockwise back to original position
+    delay(1000); 
+  } 
+
+  // 2. IR Sensor Trigger (digitalRead(ir)==0 means object is detected/no light)
+  if(digitalRead(ir) == 0)
+  {
+    Serial.println("IR Detected. Checking Soil/Rain...");
+    tone(buzzer, 1000, 500);
+    delay(1000);
+    
+    // Read and Average Soil Moisture (3 samples)
+    int soil = 0; // Note: Re-declaring `soil` here is a bit unusual, but works.
+    for(int i = 0; i < 3; i++)
+    {
+      soil = analogRead(potPin);
+      // Constrain and map the raw sensor reading (A0) to a 0-100% value
+      soil = constrain(soil, 485, 1023); // Constrain value
+      fsoil = (map(soil, 485, 1023, 100, 0)) + fsoil; // Map and accumulate
+      delay(75);
+    }
+    
+    fsoil = fsoil / 3; // Calculate average moisture percentage
+    Serial.print("Soil/Rain Moisture: ");
+    Serial.print(fsoil);
+    Serial.print("%\n");
+
+    // Check Moisture Level (if fsoil > 20%, trigger stepper/servo action)
+    if(fsoil > 20)
+    {
+      Serial.println("Moisture OK. Triggering action.");
+      stepper.moveDegreesCW (240); // Move Clockwise
+      delay(1000); 
+      
+      servo1.write(110); // Move Servo
+      delay(2000);
+      servo1.write(servoAng); // Reset Servo
+      delay(1000);
+      
+      stepper.moveDegreesCCW (240); // Move Counter-Clockwise back to original position
+      delay(1000); 
+    } 
+    else 
+    {
+      Serial.println("Moisture Low. Alert.");
+      tone(buzzer, 1000, 500); // Low Moisture Alert
+      delay(1000);
+      
+      // Still runs servo reset, which might be unnecessary if nothing else happened
+      servo1.write(110);
+      delay(2000);
+      servo1.write(servoAng);
+      delay(1000);
+    }
+  }
+}
